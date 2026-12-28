@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Discogs Shipping Check",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Erlaubt Discogs-Bestellungen nur bei DHL-Versand und verlangt eine ausdrückliche OK!-Bestätigung.",
   "icons": {
     "16": "icons/icon16.png",
