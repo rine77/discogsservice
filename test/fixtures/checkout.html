@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Checkout</title>
+</head>
+<body>
+  <h1>Checkout</h1>
+
+  <section class="seller">
+    <h2>Seller A</h2>
+    <label for="shipping-method">Shipping method</label>
+    <select id="shipping-method" name="shipping_method">
+      <option value="">Select shipping method</option>
+      <option value="standard" selected>Standard (DHL) – 5,00 €</option>
+      <option value="express">Express (UPS) – 12,00 €</option>
+    </select>
+  </section>
+
+  <section class="seller">
+    <h2>Seller B</h2>
+    <label for="shipping-method-2">Shipping method</label>
+    <select id="shipping-method-2" name="shipping_method_2">
+      <option value="gls" selected>Paketversand (GLS) – 4,50 €</option>
+    </select>
+  </section>
+
+  <button type="button" id="place-order">Place Order</button>
+</body>
+</html>
