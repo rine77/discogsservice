@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Warenkorb</title>
+</head>
+<body>
+  <h1>Warenkorb</h1>
+
+  <label for="shipping-method">Shipping method</label>
+  <select id="shipping-method" name="shipping_method">
+    <option value="hermes" selected>Standard - Hermes - 4,00 €</option>
+    <option value="dhl">Standard - DHL - 8,00 €</option>
+  </select>
+
+  <a href="/checkout" role="button" id="place-order">Zur Kasse</a>
+
+  <script>
+    window.__orderClicks = 0;
+    document.getElementById('place-order').addEventListener('click', () => {
+      window.__orderClicks += 1;
+    });
+  </script>
+</body>
+</html>

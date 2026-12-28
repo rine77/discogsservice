@@ -20,7 +20,9 @@
   const CARRIER = /\b(dhl|hermes|dpd|gls|ups|fedex|tnt|postnl|usps|royal\s*mail|deutsche\s*post|swiss\s*post|colissimo|chronopost|evri|yodel|parcelforce|an\s*post|correos|bpost|postnord)\b/i;
   const ADDRESS_HINT = /(address|adresse|street|straße|city|stadt|zip|postal|country|land|state|region|email|phone|telefon|vorname|nachname|first\s*name|last\s*name)/i;
   const PLACEHOLDER = /^(select|choose|choose an option|bitte|please|wählen|wähle|--|\.{3}|shipping method|shipping option|versandmethode|versandart)$/i;
-  const ORDER_BUTTON = /(jetzt\s+bestellen|bestellen\s+und\s+bezahlen|bestellung\s+(aufgeben|absenden|abschließen)|place\s+(your\s+)?order|submit\s+(your\s+)?order|complete\s+(your\s+)?order)/i;
+  const FINAL_ORDER_BUTTON = /(jetzt\s+bestellen|bestellen\s+und\s+bezahlen|bestellung\s+(aufgeben|absenden|abschließen)|place\s+(your\s+)?order|submit\s+(your\s+)?order|complete\s+(your\s+)?order)/i;
+  const CHECKOUT_BUTTON = /(zur\s+kasse|weiter\s+zur\s+kasse|proceed\s+to\s+checkout)/i;
+  const ORDER_BUTTON = new RegExp(`(?:${FINAL_ORDER_BUTTON.source})|(?:${CHECKOUT_BUTTON.source})`, 'i');
   const DHL = /\bdhl\b/i;
 
   const MODAL_ID = 'discogs-shipping-check-overlay';
@@ -249,25 +251,36 @@
   function blockOrderButtons() {
     ensureBlockStyle();
     for (const el of findOrderButtons()) {
-      blockedButtons.set(el, true);
+      if (!blockedButtons.has(el)) {
+        blockedButtons.set(el, { disabled: Boolean(el.disabled) });
+      }
+      if ((el.tagName === 'BUTTON' || el.tagName === 'INPUT') && 'disabled' in el) {
+        el.disabled = true;
+      }
       el.setAttribute('aria-disabled', 'true');
       el.classList.add(BLOCKED_CLASS);
+      if (el.tagName === 'A') el.setAttribute('tabindex', '-1');
     }
   }
 
   function unblockOrderButtons() {
     for (const el of findOrderButtons()) {
-      if (!blockedButtons.has(el)) continue;
+      const info = blockedButtons.get(el);
+      if (!info) continue;
       blockedButtons.delete(el);
+      if ((el.tagName === 'BUTTON' || el.tagName === 'INPUT') && 'disabled' in el) {
+        el.disabled = info.disabled;
+      }
       el.removeAttribute('aria-disabled');
       el.classList.remove(BLOCKED_CLASS);
+      if (el.tagName === 'A') el.removeAttribute('tabindex');
     }
   }
 
   function isCheckoutContext() {
     if (/(checkout|kasse|cart|warenkorb)/i.test(location.pathname)) return true;
     if (/(checkout|kasse|warenkorb)/i.test(document.title)) return true;
-    return findOrderButtons().length > 0;
+    return findOrderButtons().some((el) => FINAL_ORDER_BUTTON.test(orderButtonText(el)));
   }
 
   function orderState(methods) {
@@ -514,7 +527,7 @@
   // Scan und Durchsetzung
   // ---------------------------------------------------------------------------
 
-  function scan(forceShow = false) {
+  function scan() {
     if (!isCheckoutContext()) return;
 
     const methods = collectShippingMethods();
@@ -551,13 +564,14 @@
     }
 
     // state === 'blocked'
-    if (!forceShow && dismissedBlockedSignature === signature) return;
+    if (dismissedBlockedSignature === signature) return;
     if (openMode === 'blocked' && openSignature === signature) return;
     showModal('blocked', methods, signature);
   }
 
   function onDocumentClick(event) {
     if (event.target === (modal && modal.host)) return;
+    if (!isCheckoutContext()) return;
     if (orderAllowed()) return;
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
@@ -567,10 +581,11 @@
     if (!button || !isOrderButton(button)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    scan(true);
+    scan();
   }
 
   function onDocumentSubmit(event) {
+    if (!isCheckoutContext()) return;
     if (orderAllowed()) return;
     const form = event.target;
     if (!form || form.nodeType !== 1) return;
@@ -581,7 +596,7 @@
     if (!isOrderForm) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    scan(true);
+    scan();
   }
 
   let scheduled = null;
