@@ -103,9 +103,12 @@ def main():
         checks.append((name, bool(condition), detail))
         print(("PASS " if condition else "FAIL ") + name + (f" :: {detail}" if detail and not condition else ""))
 
+    errors = []
+
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page()
+        page.on("pageerror", lambda error: errors.append(str(error)))
 
         # --- Checkout: DHL, alle Bestellungen gesperrt bis OK! --------------
         open_page(page, base, "checkout.html")
@@ -120,6 +123,12 @@ def main():
         check("dhl: OK! is visible", page.locator(OK).inner_text() == "OK!" and page.locator(OK).is_visible())
         check("dhl: close button hidden", not page.locator(CLOSE).is_visible())
         check("dhl: order button blocked before OK!", order_blocked(page) and order_disabled(page))
+
+        # Fokus außerhalb des Dialogs wird zurückgeholt, ohne Rekursion
+        page.evaluate("document.getElementById('shipping-method').focus()")
+        page.wait_for_timeout(200)
+        check("dhl: focus outside is pulled back into the modal",
+              page.evaluate("document.activeElement === document.querySelector('#discogs-shipping-check-overlay')"))
 
         # Escape darf den Dialog nicht schließen
         page.keyboard.press("Escape")
@@ -286,6 +295,8 @@ def main():
         page.add_script_tag(path=str(SCRIPT))
         page.wait_for_timeout(600)
         check("settings: no dialog outside checkout", page.locator(HOST).count() == 0)
+
+        check("no page errors during the run", not errors, str(errors))
 
         browser.close()
 

@@ -439,9 +439,22 @@
 
     document.addEventListener('focusin', (event) => {
       if (!modal || modal.host.style.display !== 'block') return;
-      if (!modal.host.contains(event.target)) {
-        primaryButton().focus({ preventScroll: true });
-      }
+
+      // Der Fokus kann im Light DOM (host) oder im Shadow DOM (Button)
+      // ankommen. Beide Fälle dürfen keinen erneuten Fokus auslösen, sonst
+      // entsteht eine Endlos-Rekursion (RangeError: Maximum call stack size).
+      const insideModal =
+        event.target === modal.host ||
+        modal.host.contains(event.target) ||
+        (event.composedPath && event.composedPath().includes(modal.host)) ||
+        (modal.root && modal.root.contains(event.target));
+      if (insideModal) return;
+
+      // Liegt der Fokus bereits im Dialog, nicht noch einmal fokussieren.
+      if (document.activeElement === modal.host) return;
+
+      const button = primaryButton();
+      if (button) button.focus({ preventScroll: true });
     }, true);
 
     document.documentElement.appendChild(host);
