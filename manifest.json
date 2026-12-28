@@ -2,11 +2,25 @@
   "manifest_version": 3,
   "name": "Discogs Shipping Check",
   "version": "1.0.0",
-  "description": "Zeigt beim Discogs-Checkout die Versandmethode an und verlangt eine explizite OK!-Bestätigung.",
+  "description": "Erlaubt Discogs-Bestellungen nur bei DHL-Versand und verlangt eine ausdrückliche OK!-Bestätigung.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "discogs-shipping-check@rine77.github.io",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
+    }
   },
   "content_scripts": [
     {

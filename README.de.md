@@ -1,6 +1,6 @@
 # Discogs Shipping Check
 
-Kleine Chrome-Erweiterung (Manifest V3), die vor der Bestellung prüft, wie der Verkäufer bei Discogs versendet. Bestellen ist nur erlaubt, wenn alle erkannten Versandmethoden **DHL** sind und du ausdrücklich mit **OK!** bestätigst.
+Kleine Browser-Erweiterung (Manifest V3) für Chrome, Chromium und Firefox, die vor der Bestellung prüft, wie der Verkäufer bei Discogs versendet. Bestellen ist nur erlaubt, wenn alle erkannten Versandmethoden **DHL** sind und du ausdrücklich mit **OK!** bestätigst.
 
 Englische Version: [README.md](README.md)
 
@@ -16,12 +16,22 @@ Englische Version: [README.md](README.md)
 
 ## Installation
 
-1. `chrome://extensions` in Chrome oder Chromium öffnen.
+### Chrome / Chromium
+
+1. `chrome://extensions` öffnen.
 2. **Entwicklermodus** einschalten.
 3. **Entpackte Erweiterung laden** anklicken und diesen Ordner auswählen.
 4. Den Discogs-Warenkorb bzw. Checkout öffnen.
 
 Nach Änderungen an den Dateien die Erweiterung auf `chrome://extensions` neu laden.
+
+### Firefox (140+)
+
+1. `about:debugging#/runtime/this-firefox` öffnen.
+2. **Temporäre Erweiterung laden…** anklicken und die `manifest.json` in diesem Ordner auswählen.
+3. Den Discogs-Warenkorb bzw. Checkout öffnen.
+
+Die temporäre Erweiterung bleibt bis zum Neustart von Firefox geladen; für eine dauerhafte Installation ist eine Signierung über addons.mozilla.org nötig. Das Manifest deklariert die Erweiterungs-ID `discogs-shipping-check@rine77.github.io`.
 
 ## Verhalten
 
@@ -64,6 +74,7 @@ python test/test_extension.py
 
 - `test/run_tests.py` führt das Content-Script gegen lokale Fixture-Seiten aus: DHL-Bestätigung, Sperre vor OK!, Sperre bei Hermes/GLS, gemischte Verkäufer, Radio-Gruppen, unbekannte Versandmethoden, deaktivierte Bestell-/Kassen-Buttons inklusive `Zur Kasse` als Button und Link, Klick-/Submit-Abfangen und kein Dialog außerhalb des Checkouts.
 - `test/test_extension.py` lädt die entpackte Erweiterung in Chromium und prüft, dass das Manifest auf einer simulierten Discogs-Checkout-URL greift, der Dialog erscheint und der Bestellbutton gesperrt ist.
+- `npx web-ext lint --source-dir . --ignore-files "test/**"` validiert das Manifest für Firefox (0 Fehler, 0 Warnungen).
 
 ## Dateien
 

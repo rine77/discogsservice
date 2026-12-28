@@ -1,6 +1,6 @@
 # Discogs Shipping Check
 
-A small Chrome extension (Manifest V3) that checks how a Discogs seller ships your order before you can place it. Ordering is only allowed when every detected shipping method is **DHL** and you explicitly confirm it with **OK!**.
+A small browser extension (Manifest V3) for Chrome, Chromium and Firefox that checks how a Discogs seller ships your order before you can place it. Ordering is only allowed when every detected shipping method is **DHL** and you explicitly confirm it with **OK!**.
 
 German version: [README.de.md](README.de.md)
 
@@ -16,12 +16,22 @@ German version: [README.de.md](README.de.md)
 
 ## Install
 
-1. Open `chrome://extensions` in Chrome or Chromium.
+### Chrome / Chromium
+
+1. Open `chrome://extensions`.
 2. Enable **Developer mode**.
 3. Click **Load unpacked** and select this repository folder.
 4. Open the Discogs cart/checkout page.
 
 After updating the files, click the reload icon for the extension on `chrome://extensions`.
+
+### Firefox (140+)
+
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Click **Load Temporary Add-on…** and select `manifest.json` in this folder.
+3. Open the Discogs cart/checkout page.
+
+The temporary add-on stays loaded until Firefox is restarted; a permanent installation requires signing through addons.mozilla.org. The manifest declares the extension ID `discogs-shipping-check@rine77.github.io`.
 
 ## Behaviour
 
@@ -64,6 +74,7 @@ python test/test_extension.py
 
 - `test/run_tests.py` runs the content script against local fixture pages: DHL confirmation, blocking before OK!, Hermes/GLS blocking, mixed sellers, radio groups, unknown methods, disabled order/checkout buttons including `Zur Kasse` as button and link, click/submit interception, and no dialog outside the checkout.
 - `test/test_extension.py` loads the unpacked extension in Chromium and verifies that the manifest matches a simulated Discogs checkout URL, the dialog appears, and the order button is blocked.
+- `npx web-ext lint --source-dir . --ignore-files "test/**"` validates the manifest for Firefox (0 errors, 0 warnings).
 
 ## Files
 
