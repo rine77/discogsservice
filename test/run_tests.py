@@ -94,6 +94,83 @@ def counts(page):
     )
 
 
+def check_shipping_regressions(page, base, check):
+    def checkout(markup):
+        # A fresh document resets the isolated state, observer and scan timer.
+        page.goto(f"{base}/checkout-unknown.html")
+        page.evaluate("html => document.body.insertAdjacentHTML('afterbegin', html)", markup)
+        page.add_script_tag(path=str(SCRIPT))
+
+    def select(label):
+        return f'<select name="shipping_method"><option>{label}</option></select>'
+
+    cases = {
+        "negation": select("Kein DHL"),
+        "alternative carrier": select("DHL oder Hermes"),
+        "conditional DHL": select("DHL on request"),
+        "mixed controls and text": (
+            f'<section class="seller">{select("DHL")}</section>'
+            '<section class="seller"><span>Versandart</span><span>GLS</span></section>'
+        ),
+        "second seller loading": (
+            f'<section class="seller">{select("DHL")}</section>'
+            '<section class="seller">Loading…</section>'
+        ),
+        "pending selection": select("DHL") + select("Wählen"),
+        "unchecked radio group": select("DHL") + (
+            '<label><input type="radio" name="shipping_method">Hermes</label>'
+        ),
+        "same radio name in different forms": (
+            '<form><label><input type="radio" name="shipping" checked>DHL</label></form>'
+            '<form><label><input type="radio" name="shipping" checked>GLS</label></form>'
+        ),
+        "unselected DHL": (
+            '<div role="listbox" aria-label="Shipping method">'
+            '<div role="option" aria-selected="true">Hermes</div>'
+            '<div role="option" aria-selected="false">DHL</div></div>'
+        ),
+    }
+    for name, markup in cases.items():
+        checkout(markup)
+        offered = page.locator(OK).is_visible()
+        if offered:
+            page.locator(OK).click()
+        submit_order_js(page)
+        check(name, not offered and order_disabled(page) and counts(page)["submits"] == 0)
+
+    checkout(
+        '<section class="seller"><span>Versandart</span><span>DHL Paket</span></section>'
+        '<section class="seller"><div role="listbox" aria-label="Shipping method">'
+        '<div role="option" aria-selected="true">DHL Paket</div>'
+        '<div role="option" aria-selected="false">Hermes</div></div></section>'
+        '<div hidden>' + select("Hermes") + '</div>'
+    )
+    check("one method per seller, selected option only", methods(page) == ["DHL Paket"] * 2)
+    page.locator(OK).click()
+    submit_order_js(page)
+    check("all sellers confirmed", counts(page)["submits"] == 1)
+
+    for action in ("click", "submit", "stale confirmation"):
+        open_page(page, base, "checkout.html")
+        if action != "stale confirmation":
+            page.locator(OK).click()
+        # Change and act in one JS task, before any observer or timer can run.
+        result = page.evaluate("""action => {
+            const field = document.getElementById('shipping-method');
+            field.value = 'hermes';
+            field.dispatchEvent(new Event('change', {bubbles: true}));
+            const button = document.getElementById('place-order');
+            if (action === 'click') button.click();
+            if (action === 'submit') document.getElementById('order-form').requestSubmit();
+            if (action === 'stale confirmation') {
+                document.getElementById('discogs-shipping-check-overlay')
+                    .shadowRoot.querySelector('.ok').click();
+            }
+            return [button.disabled, window.__orderClicks, window.__orderSubmits];
+        }""", action)
+        check(f"immediate change before {action}", result == [True, 0, 0], str(result))
+
+
 def main():
     server = serve()
     base = f"http://127.0.0.1:{server.server_port}"
@@ -301,6 +378,7 @@ def main():
         page.wait_for_timeout(600)
         check("settings: no dialog outside checkout", page.locator(HOST).count() == 0)
 
+        check_shipping_regressions(page, base, check)
         check("no page errors during the run", not errors, str(errors))
 
         browser.close()

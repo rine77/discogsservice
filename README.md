@@ -46,7 +46,9 @@ Order-related buttons are recognized by their text, including `Jetzt bestellen u
 ## How it works
 
 - `content.js` contains the extension logic. `manifest.json` injects it on `https://www.discogs.com/*`.
-- Shipping methods are detected from `<select>` and radio groups with shipping-related labels, IDs, names, or option text, from ARIA comboboxes/listboxes with shipping context, and from labelled text as a fallback.
+- Visible selects, radio groups per form, ARIA selections and labelled shipping text are checked together. Each detected seller section (`.seller`, `[data-seller-id]` or `[data-seller-username]`) needs a shipping method. Incomplete selections keep ordering blocked.
+- Only recognized DHL labels such as `DHL Paket` or `Standard - DHL - €8,00` can be confirmed. `No DHL`, `DHL or Hermes` and unfamiliar descriptions remain blocked, even if the seller actually uses DHL.
+- The extension rechecks the selection on confirmation, order clicks and form submission. Detection depends on page markup and seller descriptions. It cannot guarantee the carrier used for delivery.
 - The checkout context is determined by URL/title (cart, checkout, Warenkorb, Kasse) or a final order button.
 - While blocked, buttons are marked `disabled`/`aria-disabled` and visually dimmed; a document-level capture listener prevents clicks and form submits. The original native button state is restored once an allowed order is unlocked.
 

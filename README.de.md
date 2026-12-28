@@ -46,7 +46,9 @@ Bestellbezogene Buttons werden über ihren Text erkannt, darunter `Jetzt bestell
 ## Funktionsweise
 
 - `content.js` enthält die Logik der Erweiterung. `manifest.json` injiziert sie auf `https://www.discogs.com/*`.
-- Versandmethoden werden erkannt aus `<select>`- und Radio-Gruppen mit Versand-Bezug in Labels, IDs, Namen oder Optionstext, aus ARIA-Comboboxen/Listboxen mit Versand-Kontext und als Fallback aus beschriftetem Text.
+- Die Prüfung berücksichtigt sichtbare Auswahlfelder, Radiogruppen je Formular, ARIA-Auswahlen und beschriftete Versandtexte gemeinsam. Jeder erkannte Verkäuferbereich (`.seller`, `[data-seller-id]` oder `[data-seller-username]`) braucht eine Versandangabe. Eine fehlende Auswahl hält die Bestellung gesperrt.
+- Nur bekannte DHL-Bezeichnungen wie `DHL Paket` oder `Standard - DHL - 8,00 €` lassen sich bestätigen. `Kein DHL`, `DHL oder Hermes` und unbekannte Zusätze bleiben gesperrt. Das kann auch echte DHL-Angebote mit ungewöhnlicher Beschriftung betreffen.
+- Bei OK!, Bestellklick und Formularversand liest die Erweiterung die Auswahl erneut. Die Prüfung hängt von der Seitenstruktur und den Angaben des Verkäufers ab. Sie kann den tatsächlichen Versanddienst nicht garantieren.
 - Der Checkout-Kontext ergibt sich aus URL/Titel (cart, checkout, Warenkorb, Kasse) oder einem finalen Bestellbutton.
 - Während der Sperre werden Buttons mit `disabled`/`aria-disabled` markiert und optisch abgeschwächt; ein Capture-Listener auf Dokumentebene verhindert Klicks und Formular-Submits. Der ursprüngliche Button-Zustand wird wiederhergestellt, sobald eine erlaubte Bestellung freigegeben wird.
 
