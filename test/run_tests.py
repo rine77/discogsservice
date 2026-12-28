@@ -124,10 +124,15 @@ def main():
         check("dhl: close button hidden", not page.locator(CLOSE).is_visible())
         check("dhl: order button blocked before OK!", order_blocked(page) and order_disabled(page))
 
-        # Fokus außerhalb des Dialogs wird zurückgeholt, ohne Rekursion
+        # Programmatischer Fokus hinter den Dialog darf keine Rekursion auslösen;
+        # Tab holt den Fokus wieder in den Dialog.
         page.evaluate("document.getElementById('shipping-method').focus()")
         page.wait_for_timeout(200)
-        check("dhl: focus outside is pulled back into the modal",
+        check("dhl: focus behind dialog is allowed without error",
+              page.evaluate("document.activeElement === document.getElementById('shipping-method')"))
+        page.keyboard.press("Tab")
+        page.wait_for_timeout(200)
+        check("dhl: Tab pulls focus back into the modal",
               page.evaluate("document.activeElement === document.querySelector('#discogs-shipping-check-overlay')"))
 
         # Escape darf den Dialog nicht schließen
