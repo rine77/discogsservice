@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Checkout</title>
+</head>
+<body>
+  <h1>Checkout</h1>
+
+  <section class="seller">
+    <h2>Seller A</h2>
+    <label for="shipping-method">Shipping method</label>
+    <select id="shipping-method" name="shipping_method">
+      <option value="dhl" selected>Standard - DHL - 8,00 €</option>
+    </select>
+  </section>
+
+  <section class="seller">
+    <h2>Seller B</h2>
+    <label for="shipping-method-2">Shipping method</label>
+    <select id="shipping-method-2" name="shipping_method_2">
+      <option value="gls" selected>Paketversand - GLS - 4,50 €</option>
+    </select>
+  </section>
+
+  <form id="order-form" method="post" action="#">
+    <button type="submit" id="place-order">Jetzt bestellen und bezahlen</button>
+  </form>
+
+  <script>
+    window.__orderClicks = 0;
+    window.__orderSubmits = 0;
+    document.getElementById('place-order').addEventListener('click', () => {
+      window.__orderClicks += 1;
+    });
+    document.getElementById('order-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      window.__orderSubmits += 1;
+    });
+  </script>
+</body>
+</html>

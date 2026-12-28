@@ -16,6 +16,8 @@ FIXTURES = ROOT / "test" / "fixtures"
 
 HOST = "#discogs-shipping-check-overlay"
 OK = "#discogs-shipping-check-ok"
+CLOSE = "#discogs-shipping-check-close"
+TITLE = "#discogs-shipping-check-title"
 METHOD = "#discogs-shipping-check-methods .method"
 
 
@@ -60,6 +62,32 @@ def methods(page):
     return [t.strip() for t in page.locator(METHOD).all_inner_texts()]
 
 
+def title(page):
+    return page.locator(TITLE).inner_text()
+
+
+def order_blocked(page):
+    return page.evaluate(
+        "document.getElementById('place-order').getAttribute('aria-disabled') === 'true'"
+    )
+
+
+def click_order_js(page):
+    page.evaluate("document.getElementById('place-order').click()")
+    page.wait_for_timeout(150)
+
+
+def submit_order_js(page):
+    page.evaluate("document.getElementById('order-form').requestSubmit()")
+    page.wait_for_timeout(150)
+
+
+def counts(page):
+    return page.evaluate(
+        "({clicks: window.__orderClicks, submits: window.__orderSubmits})"
+    )
+
+
 def main():
     server = serve()
     base = f"http://127.0.0.1:{server.server_port}"
@@ -73,63 +101,143 @@ def main():
         browser = p.chromium.launch()
         page = browser.new_page()
 
-        # --- Checkout mit Selects -------------------------------------------
+        # --- Checkout: DHL, alle Bestellungen gesperrt bis OK! --------------
         open_page(page, base, "checkout.html")
         wait_for_modal(page)
 
-        got = methods(page)
-        check("checkout: modal shows both shipping methods",
-              "Standard (DHL) – 5,00 €" in got and "Paketversand (GLS) – 4,50 €" in got, str(got))
-        check("checkout: OK! button exists", page.locator(OK).inner_text() == "OK!", page.locator(OK).inner_text())
+        check("dhl: modal title", title(page) == "Versandmethode prüfen", title(page))
+        check(
+            "dhl: modal shows both selected DHL methods",
+            methods(page) == ["Standard - DHL - 8,00 €", "Standard - DHL - 5,00 €"],
+            str(methods(page)),
+        )
+        check("dhl: OK! is visible", page.locator(OK).inner_text() == "OK!" and page.locator(OK).is_visible())
+        check("dhl: close button hidden", not page.locator(CLOSE).is_visible())
+        check("dhl: order button blocked before OK!", order_blocked(page))
 
         # Escape darf den Dialog nicht schließen
         page.keyboard.press("Escape")
         page.wait_for_timeout(200)
-        check("checkout: Escape does not close dialog",
-              page.evaluate("document.querySelector('#discogs-shipping-check-overlay').style.display") == "block")
+        check("dhl: Escape does not close dialog", page.evaluate(
+            "document.querySelector('#discogs-shipping-check-overlay').style.display"
+        ) == "block")
 
-        # Versandmethode ändern -> Dialoginhalt wird aktualisiert
-        page.select_option("#shipping-method", "express")
-        page.wait_for_timeout(400)
-        got = methods(page)
-        check("checkout: changed select updates dialog",
-              "Express (UPS) – 12,00 €" in got, str(got))
+        # Vor OK! darf weder Klick noch Submit durchgehen
+        click_order_js(page)
+        submit_order_js(page)
+        check("dhl: click/submit blocked before OK!", counts(page) == {"clicks": 0, "submits": 0}, str(counts(page)))
 
-        # OK schließt den Dialog
+        # OK schließt und gibt die Bestellung frei
         page.locator(OK).click()
         wait_for_hidden(page)
-        check("checkout: OK! closes dialog", True)
+        check("dhl: OK! closes dialog and unblocks order", not order_blocked(page))
+        submit_order_js(page)
+        check("dhl: submit allowed after OK!", counts(page)["submits"] == 1, str(counts(page)))
 
         # Kein erneuter Dialog, solange sich nichts ändert
-        page.wait_for_timeout(600)
-        check("checkout: stays closed while method unchanged",
-              page.evaluate("document.querySelector('#discogs-shipping-check-overlay').style.display") == "none")
+        page.wait_for_timeout(500)
+        check("dhl: stays closed while method unchanged", not title_visible(page))
 
-        # Änderung -> Dialog erscheint erneut
-        page.select_option("#shipping-method", "standard")
+        # DHL-Methode ändern -> Bestätigung ungültig, Dialog erneut
+        page.select_option("#shipping-method", "dhl-exp")
         wait_for_modal(page)
-        check("checkout: dialog reappears when method changes",
-              "Standard (DHL) – 5,00 €" in methods(page), str(methods(page)))
+        check("dhl: changed DHL method updates dialog",
+              "Express - DHL - 12,00 €" in methods(page), str(methods(page)))
+        check("dhl: changed method blocks order again", order_blocked(page))
+        submit_order_js(page)
+        check("dhl: submit blocked after method change", counts(page)["submits"] == 1, str(counts(page)))
 
-        # --- Radio-Gruppe ---------------------------------------------------
-        page.goto(f"{base}/checkout-radio.html")
-        page.add_script_tag(path=str(SCRIPT))
-        wait_for_modal(page)
-        got = methods(page)
-        check("radio: modal shows selected radio label", got == ["Standard (DHL) – 5,00 €"], str(got))
         page.locator(OK).click()
         wait_for_hidden(page)
+        check("dhl: second OK! unblocks order", not order_blocked(page))
+
+        # Auf Hermes umstellen -> Bestellung gesperrt, kein OK!
+        page.select_option("#shipping-method", "hermes")
+        wait_for_modal(page)
+        check("blocked: title", title(page) == "Bestellung gesperrt", title(page))
+        check("blocked: OK! hidden", not page.locator(OK).is_visible())
+        check("blocked: close button visible", page.locator(CLOSE).is_visible())
+        check("blocked: method list updated",
+              "Standard - Hermes - 4,00 €" in methods(page), str(methods(page)))
+        check("blocked: order button blocked", order_blocked(page))
+        submit_order_js(page)
+        click_order_js(page)
+        check("blocked: click/submit blocked", counts(page) == {"clicks": 0, "submits": 1}, str(counts(page)))
+
+        # Schließen erlaubt Methode zu ändern, gibt die Bestellung aber nicht frei
+        page.locator(CLOSE).click()
+        wait_for_hidden(page)
+        check("blocked: closed dialog leaves order blocked", order_blocked(page))
+        click_order_js(page)
+        check("blocked: clicking order reopens blocked dialog", title_visible(page))
+        wait_for_modal(page)
+        submit_order_js(page)
+        check("blocked: still blocked after close",
+              counts(page) == {"clicks": 0, "submits": 1}, str(counts(page)))
+        page.locator(CLOSE).click()
+        wait_for_hidden(page)
+
+        # Zurück auf DHL -> wieder OK-Dialog, dann Bestellung möglich
+        page.select_option("#shipping-method", "dhl-std")
+        wait_for_modal(page)
+        check("blocked->dhl: dialog returns to OK mode", title(page) == "Versandmethode prüfen", title(page))
+        page.locator(OK).click()
+        wait_for_hidden(page)
+        submit_order_js(page)
+        check("blocked->dhl: order allowed after OK!", counts(page)["submits"] == 2, str(counts(page)))
+
+        # --- Checkout startet mit Nicht-DHL ---------------------------------
+        open_page(page, base, "checkout-non-dhl.html")
+        wait_for_modal(page)
+        check("non-dhl: blocked dialog",
+              title(page) == "Bestellung gesperrt" and not page.locator(OK).is_visible(),
+              title(page))
+        check("non-dhl: methods", methods(page) == ["Standard - Hermes - 4,00 €"], str(methods(page)))
+        click_order_js(page)
+        submit_order_js(page)
+        check("non-dhl: click/submit blocked", counts(page) == {"clicks": 0, "submits": 0}, str(counts(page)))
+        page.locator(CLOSE).click()
+        wait_for_hidden(page)
+        check("non-dhl: still blocked after close", order_blocked(page))
+
+        # --- Gemischte Verkäufer: ein DHL, ein GLS -> gesperrt --------------
+        open_page(page, base, "checkout-mixed.html")
+        wait_for_modal(page)
+        check("mixed: blocked dialog", title(page) == "Bestellung gesperrt", title(page))
+        check("mixed: both methods visible",
+              "Standard - DHL - 8,00 €" in methods(page) and "Paketversand - GLS - 4,50 €" in methods(page),
+              str(methods(page)))
+        check("mixed: order blocked", order_blocked(page))
+
+        # --- Radio-Gruppe ---------------------------------------------------
+        open_page(page, base, "checkout-radio.html")
+        wait_for_modal(page)
+        check("radio: DHL dialog", title(page) == "Versandmethode prüfen" and methods(page) == ["Standard - DHL - 5,00 €"],
+              str(methods(page)))
+        page.locator(OK).click()
+        wait_for_hidden(page)
+        check("radio: order allowed after OK!", not order_blocked(page))
         page.locator('input[name="shipping_method"][value="hermes"]').check()
         wait_for_modal(page)
-        got = methods(page)
-        check("radio: change updates dialog", got == ["Standard (Hermes) – 4,00 €"], str(got))
+        check("radio: Hermes blocks order",
+              title(page) == "Bestellung gesperrt" and methods(page) == ["Standard - Hermes - 4,00 €"],
+              title(page) + " / " + str(methods(page)))
+        check("radio: order blocked", order_blocked(page))
+
+        # --- Unbekannte Versandmethode -> Fail closed -----------------------
+        open_page(page, base, "checkout-unknown.html")
+        page.wait_for_timeout(600)
+        check("unknown: no dialog", page.locator(HOST).count() == 0, f"host count={page.locator(HOST).count()}")
+        check("unknown: order blocked", order_blocked(page))
+        click_order_js(page)
+        submit_order_js(page)
+        check("unknown: click/submit blocked", counts(page) == {"clicks": 0, "submits": 0}, str(counts(page)))
 
         # --- Nicht-Checkout-Seite -------------------------------------------
         page.goto(f"{base}/settings.html")
         page.add_script_tag(path=str(SCRIPT))
         page.wait_for_timeout(600)
-        count = page.locator(HOST).count()
-        check("settings: no dialog outside checkout", count == 0, f"host count={count}")
+        check("settings: no dialog outside checkout", page.locator(HOST).count() == 0)
 
         browser.close()
 
@@ -139,6 +247,13 @@ def main():
     print(f"\n{len(checks) - len(failed)}/{len(checks)} checks passed")
     if failed:
         raise SystemExit(1)
+
+
+def title_visible(page):
+    host = page.locator(HOST)
+    if host.count() == 0:
+        return False
+    return host.evaluate("el => el.style.display === 'block'")
 
 
 if __name__ == "__main__":

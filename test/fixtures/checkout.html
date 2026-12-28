@@ -11,9 +11,9 @@
     <h2>Seller A</h2>
     <label for="shipping-method">Shipping method</label>
     <select id="shipping-method" name="shipping_method">
-      <option value="">Select shipping method</option>
-      <option value="standard" selected>Standard (DHL) – 5,00 €</option>
-      <option value="express">Express (UPS) – 12,00 €</option>
+      <option value="dhl-std" selected>Standard - DHL - 8,00 €</option>
+      <option value="dhl-exp">Express - DHL - 12,00 €</option>
+      <option value="hermes">Standard - Hermes - 4,00 €</option>
     </select>
   </section>
 
@@ -21,10 +21,24 @@
     <h2>Seller B</h2>
     <label for="shipping-method-2">Shipping method</label>
     <select id="shipping-method-2" name="shipping_method_2">
-      <option value="gls" selected>Paketversand (GLS) – 4,50 €</option>
+      <option value="dhl-b" selected>Standard - DHL - 5,00 €</option>
     </select>
   </section>
 
-  <button type="button" id="place-order">Place Order</button>
+  <form id="order-form" method="post" action="#">
+    <button type="submit" id="place-order">Jetzt bestellen und bezahlen</button>
+  </form>
+
+  <script>
+    window.__orderClicks = 0;
+    window.__orderSubmits = 0;
+    document.getElementById('place-order').addEventListener('click', () => {
+      window.__orderClicks += 1;
+    });
+    document.getElementById('order-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      window.__orderSubmits += 1;
+    });
+  </script>
 </body>
 </html>

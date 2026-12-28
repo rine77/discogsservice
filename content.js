@@ -1,10 +1,12 @@
 /*
  * Discogs Shipping Check
  *
- * Läuft auf discogs.com. Sobald im Checkout eine Versandmethode angezeigt wird,
- * erscheint ein blockierender Dialog mit dem vollständigen Text der
- * Versandmethode. Der Dialog lässt sich nur über den Button "OK!" schließen.
- * Wird die Versandmethode geändert, erscheint der Dialog erneut.
+ * Läuft auf discogs.com. Im Checkout wird die Versandmethode geprüft:
+ *  - Nur wenn alle erkannten Versandmethoden DHL sind, darf die Bestellung
+ *    nach einem ausdrücklichen Klick auf "OK!" abgeschickt werden.
+ *  - Bei jeder anderen (oder unbekannten) Versandmethode bleibt der
+ *    Bestellbutton gesperrt; ein Klick oder Formular-Submit wird abgefangen.
+ *  - Ändert sich die Versandmethode, wird eine frühere Bestätigung ungültig.
  */
 (() => {
   'use strict';
@@ -18,18 +20,40 @@
   const CARRIER = /\b(dhl|hermes|dpd|gls|ups|fedex|tnt|postnl|usps|royal\s*mail|deutsche\s*post|swiss\s*post|colissimo|chronopost|evri|yodel|parcelforce|an\s*post|correos|bpost|postnord)\b/i;
   const ADDRESS_HINT = /(address|adresse|street|straße|city|stadt|zip|postal|country|land|state|region|email|phone|telefon|vorname|nachname|first\s*name|last\s*name)/i;
   const PLACEHOLDER = /^(select|choose|choose an option|bitte|please|wählen|wähle|--|\.{3}|shipping method|shipping option|versandmethode|versandart)$/i;
-  const CHECKOUT_HINT = /(place\s*order|place\s*an\s*order|submit\s*order|order\s*now|pay\s*now|buy\s*now|jetzt\s*kaufen|bestellung\s*aufgeben|zahlungspflichtig|kostenpflichtig)/i;
+  const ORDER_BUTTON = /(jetzt\s+bestellen|bestellen\s+und\s+bezahlen|bestellung\s+(aufgeben|absenden|abschließen)|place\s+(your\s+)?order|submit\s+(your\s+)?order|complete\s+(your\s+)?order)/i;
+  const DHL = /\bdhl\b/i;
 
   const MODAL_ID = 'discogs-shipping-check-overlay';
+  const BLOCKED_CLASS = 'discogs-shipping-check-blocked';
 
   let modal = null;
-  let lastSignature = null;
-  let openSignature = null;
   let previousOverflow = '';
+
+  let currentMethods = [];
+  let currentSignature = '';
+  let confirmedSignature = null;
+  let dismissedBlockedSignature = null;
+
+  let openMode = null;
+  let openSignature = null;
+
+  const blockedButtons = new WeakMap();
+  let blockStyleInjected = false;
 
   function norm(value) {
     return String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
   }
+
+  function isVisible(el) {
+    if (!el || !el.isConnected) return false;
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+    return el.getClientRects().length > 0;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Versandmethode finden
+  // ---------------------------------------------------------------------------
 
   function attrText(el) {
     const attrs = [
@@ -177,25 +201,91 @@
     return result;
   }
 
-  function hasCheckoutButton() {
-    const candidates = document.querySelectorAll(
-      'button, a[role="button"], input[type="submit"], input[type="button"]'
+  // ---------------------------------------------------------------------------
+  // Bestellbutton finden und sperren
+  // ---------------------------------------------------------------------------
+
+  function orderButtonText(el) {
+    return norm(
+      (el.innerText || el.value || '') + ' ' + (el.getAttribute('aria-label') || '')
     );
-    for (const el of candidates) {
-      if (el.offsetParent === null) continue;
-      const text = norm(
-        (el.innerText || el.value || '') + ' ' + (el.getAttribute('aria-label') || '')
-      );
-      if (CHECKOUT_HINT.test(text)) return true;
+  }
+
+  function isOrderButton(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const tag = el.tagName;
+    if (!['BUTTON', 'A', 'INPUT'].includes(tag) && el.getAttribute('role') !== 'button') {
+      return false;
     }
-    return false;
+    if (tag === 'INPUT' && !/^(submit|button|image)$/i.test(el.getAttribute('type') || '')) {
+      return false;
+    }
+    if (!isVisible(el)) return false;
+    return ORDER_BUTTON.test(orderButtonText(el));
+  }
+
+  function findOrderButtons(root = document) {
+    const found = [];
+    const seen = new Set();
+    for (const el of root.querySelectorAll(
+      'button, a, input[type="submit"], input[type="button"], input[type="image"], [role="button"]'
+    )) {
+      if (seen.has(el)) continue;
+      seen.add(el);
+      if (isOrderButton(el)) found.push(el);
+    }
+    return found;
+  }
+
+  function ensureBlockStyle() {
+    if (blockStyleInjected) return;
+    const style = document.createElement('style');
+    style.id = 'discogs-shipping-check-style';
+    style.textContent = `.${BLOCKED_CLASS}{opacity:.55 !important;cursor:not-allowed !important;}`;
+    document.documentElement.appendChild(style);
+    blockStyleInjected = true;
+  }
+
+  function blockOrderButtons() {
+    ensureBlockStyle();
+    for (const el of findOrderButtons()) {
+      blockedButtons.set(el, true);
+      el.setAttribute('aria-disabled', 'true');
+      el.classList.add(BLOCKED_CLASS);
+    }
+  }
+
+  function unblockOrderButtons() {
+    for (const el of findOrderButtons()) {
+      if (!blockedButtons.has(el)) continue;
+      blockedButtons.delete(el);
+      el.removeAttribute('aria-disabled');
+      el.classList.remove(BLOCKED_CLASS);
+    }
   }
 
   function isCheckoutContext() {
     if (/(checkout|kasse|cart|warenkorb)/i.test(location.pathname)) return true;
     if (/(checkout|kasse|warenkorb)/i.test(document.title)) return true;
-    return hasCheckoutButton();
+    return findOrderButtons().length > 0;
   }
+
+  function orderState(methods) {
+    if (!methods.length) return 'unknown';
+    return methods.every((text) => DHL.test(text)) ? 'dhl' : 'blocked';
+  }
+
+  function orderAllowed() {
+    return (
+      currentMethods.length > 0 &&
+      currentMethods.every((text) => DHL.test(text)) &&
+      confirmedSignature === currentSignature
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Blockierender Dialog
+  // ---------------------------------------------------------------------------
 
   function ensureModal() {
     if (modal) return modal;
@@ -208,6 +298,7 @@
     root.innerHTML = `
       <style>
         :host { all: initial; }
+        [hidden] { display: none !important; }
         .overlay {
           position: fixed;
           inset: 0;
@@ -260,6 +351,10 @@
           white-space: pre-wrap;
           overflow-wrap: anywhere;
         }
+        .method.blocked {
+          background: #fdf1f1;
+          border-color: #e1b7b7;
+        }
         .ok {
           display: block;
           width: 100%;
@@ -278,22 +373,43 @@
           outline: 3px solid #f0c419;
           outline-offset: 2px;
         }
+        .close {
+          display: block;
+          width: 100%;
+          min-height: 48px;
+          padding: 10px 18px;
+          border: 1px solid #a7abb2;
+          border-radius: 10px;
+          background: #ffffff;
+          color: #1b1b1b;
+          font-size: 17px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+        .close:hover { background: #f4f5f7; }
+        .close:focus-visible {
+          outline: 3px solid #f0c419;
+          outline-offset: 2px;
+        }
       </style>
       <div class="overlay">
         <div class="dialog" role="dialog" aria-modal="true"
              aria-labelledby="discogs-shipping-check-title" tabindex="-1">
           <h2 class="title" id="discogs-shipping-check-title">Versandmethode prüfen</h2>
-          <p class="lead">Bitte prüfe, mit welcher Versandmethode der Verkäufer verschickt:</p>
+          <p class="lead" id="discogs-shipping-check-lead"></p>
           <div class="methods" id="discogs-shipping-check-methods"></div>
           <button type="button" class="ok" id="discogs-shipping-check-ok">OK!</button>
+          <button type="button" class="close" id="discogs-shipping-check-close" hidden>Schließen</button>
         </div>
       </div>
     `;
 
     const okButton = root.getElementById('discogs-shipping-check-ok');
+    const closeButton = root.getElementById('discogs-shipping-check-close');
     const overlay = root.querySelector('.overlay');
 
     okButton.addEventListener('click', acknowledge);
+    closeButton.addEventListener('click', closeBlocked);
     overlay.addEventListener('click', (event) => {
       if (event.target === overlay) event.preventDefault();
     });
@@ -304,75 +420,168 @@
       }
       if (event.key === 'Tab') {
         event.preventDefault();
-        okButton.focus();
+        primaryButton().focus();
       }
     }, true);
 
     document.addEventListener('focusin', (event) => {
       if (!modal || modal.host.style.display !== 'block') return;
       if (!modal.host.contains(event.target)) {
-        modal.okButton.focus({ preventScroll: true });
+        primaryButton().focus({ preventScroll: true });
       }
     }, true);
 
     document.documentElement.appendChild(host);
-    modal = { host, root, okButton };
+    modal = { host, root, okButton, closeButton };
     return modal;
+  }
+
+  function primaryButton() {
+    if (!modal) return null;
+    return openMode === 'blocked' ? modal.closeButton : modal.okButton;
   }
 
   function isModalOpen() {
     return Boolean(modal && modal.host.style.display === 'block');
   }
 
-  function setModalMethods(methods) {
+  function setModalMethods(methods, mode) {
     const container = modal.root.getElementById('discogs-shipping-check-methods');
     container.textContent = '';
     for (const text of methods) {
       const item = document.createElement('div');
-      item.className = 'method';
+      item.className = mode === 'blocked' ? 'method blocked' : 'method';
       item.textContent = text;
       container.appendChild(item);
     }
   }
 
-  function showModal(methods, signature) {
+  function showModal(mode, methods, signature) {
     ensureModal();
-    setModalMethods(methods);
+
+    const title = modal.root.getElementById('discogs-shipping-check-title');
+    const lead = modal.root.getElementById('discogs-shipping-check-lead');
+
+    if (mode === 'dhl') {
+      title.textContent = 'Versandmethode prüfen';
+      lead.textContent = 'Bitte prüfe, mit welcher Versandmethode der Verkäufer verschickt:';
+      modal.okButton.hidden = false;
+      modal.closeButton.hidden = true;
+    } else {
+      title.textContent = 'Bestellung gesperrt';
+      lead.textContent =
+        'Diese Versandmethode ist nicht DHL. Eine Bestellung ist gesperrt, solange die Erweiterung aktiv ist. Wähle eine DHL-Versandmethode, um bestellen zu können.';
+      modal.okButton.hidden = true;
+      modal.closeButton.hidden = false;
+    }
+
+    setModalMethods(methods, mode);
+    openMode = mode;
     openSignature = signature;
+
     if (!isModalOpen()) {
       previousOverflow = document.documentElement.style.overflow;
       document.documentElement.style.overflow = 'hidden';
       modal.host.style.display = 'block';
-      modal.okButton.focus({ preventScroll: true });
     }
+    primaryButton().focus({ preventScroll: true });
   }
 
-  function acknowledge() {
-    if (!isModalOpen()) return;
-    modal.host.style.display = 'none';
-    document.documentElement.style.overflow = previousOverflow;
-    lastSignature = openSignature;
+  function hideModal() {
+    if (isModalOpen()) {
+      modal.host.style.display = 'none';
+      document.documentElement.style.overflow = previousOverflow;
+    }
+    openMode = null;
     openSignature = null;
   }
 
-  function scan() {
+  function acknowledge() {
+    if (!isModalOpen() || openMode !== 'dhl') return;
+    const signature = openSignature;
+    hideModal();
+    confirmedSignature = signature;
+    unblockOrderButtons();
+  }
+
+  function closeBlocked() {
+    if (!isModalOpen() || openMode !== 'blocked') return;
+    dismissedBlockedSignature = openSignature;
+    hideModal();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Scan und Durchsetzung
+  // ---------------------------------------------------------------------------
+
+  function scan(forceShow = false) {
     if (!isCheckoutContext()) return;
 
     const methods = collectShippingMethods();
-    if (!methods.length) return;
-
     const signature = methods.join('\n');
 
-    if (openSignature !== null) {
-      if (signature !== openSignature) {
-        setModalMethods(methods);
-        openSignature = signature;
-      }
+    if (signature !== currentSignature) {
+      currentSignature = signature;
+      currentMethods = methods;
+      confirmedSignature = null;
+      dismissedBlockedSignature = null;
+    } else {
+      currentMethods = methods;
+    }
+
+    const state = orderState(currentMethods);
+
+    if (state === 'dhl' && confirmedSignature === currentSignature && currentSignature) {
+      hideModal();
+      unblockOrderButtons();
       return;
     }
 
-    if (signature === lastSignature) return;
-    showModal(methods, signature);
+    blockOrderButtons();
+
+    if (state === 'unknown') {
+      hideModal();
+      return;
+    }
+
+    if (state === 'dhl') {
+      if (openMode === 'dhl' && openSignature === signature) return;
+      showModal('dhl', methods, signature);
+      return;
+    }
+
+    // state === 'blocked'
+    if (!forceShow && dismissedBlockedSignature === signature) return;
+    if (openMode === 'blocked' && openSignature === signature) return;
+    showModal('blocked', methods, signature);
+  }
+
+  function onDocumentClick(event) {
+    if (event.target === (modal && modal.host)) return;
+    if (orderAllowed()) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const button = target.closest(
+      'button, a, input[type="submit"], input[type="button"], input[type="image"], [role="button"]'
+    );
+    if (!button || !isOrderButton(button)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    scan(true);
+  }
+
+  function onDocumentSubmit(event) {
+    if (orderAllowed()) return;
+    const form = event.target;
+    if (!form || form.nodeType !== 1) return;
+    const submitter = event.submitter;
+    const isOrderForm =
+      (submitter && isOrderButton(submitter)) ||
+      findOrderButtons(form).length > 0;
+    if (!isOrderForm) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    scan(true);
   }
 
   let scheduled = null;
@@ -384,13 +593,17 @@
     }, 150);
   }
 
+  document.addEventListener('click', onDocumentClick, true);
+  document.addEventListener('auxclick', onDocumentClick, true);
+  document.addEventListener('submit', onDocumentSubmit, true);
+
   const observer = new MutationObserver(scheduleScan);
   observer.observe(document.documentElement, {
     childList: true,
     subtree: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ['aria-label', 'checked', 'selected', 'value'],
+    attributeFilter: ['aria-label', 'checked', 'selected', 'value', 'disabled', 'aria-disabled'],
   });
   document.addEventListener('change', scheduleScan, true);
   document.addEventListener('input', scheduleScan, true);

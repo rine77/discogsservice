@@ -44,11 +44,15 @@ def main():
                     "#discogs-shipping-check-methods .method"
                 ).all_inner_texts()
                 assert methods == [
-                    "Standard (DHL) – 5,00 €",
-                    "Paketversand (GLS) – 4,50 €",
+                    "Standard - DHL - 8,00 €",
+                    "Standard - DHL - 5,00 €",
                 ], methods
+                assert page.locator("#discogs-shipping-check-title").inner_text() == "Versandmethode prüfen"
                 assert page.locator("#discogs-shipping-check-ok").inner_text() == "OK!"
-                print("PASS extension loads and shows the confirmation dialog")
+                assert page.evaluate(
+                    "document.getElementById('place-order').getAttribute('aria-disabled')"
+                ) == "true"
+                print("PASS extension loads, shows the DHL dialog and blocks the order button")
             finally:
                 ctx.close()
     finally:

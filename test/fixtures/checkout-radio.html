@@ -9,10 +9,24 @@
 
   <fieldset>
     <legend>Shipping method</legend>
-    <label><input type="radio" name="shipping_method" value="dhl" checked> Standard (DHL) – 5,00 €</label>
-    <label><input type="radio" name="shipping_method" value="hermes"> Standard (Hermes) – 4,00 €</label>
+    <label><input type="radio" name="shipping_method" value="dhl" checked> Standard - DHL - 5,00 €</label>
+    <label><input type="radio" name="shipping_method" value="hermes"> Standard - Hermes - 4,00 €</label>
   </fieldset>
 
-  <button type="button">Place order</button>
+  <form id="order-form" method="post" action="#">
+    <button type="submit" id="place-order">Jetzt bestellen und bezahlen</button>
+  </form>
+
+  <script>
+    window.__orderClicks = 0;
+    window.__orderSubmits = 0;
+    document.getElementById('place-order').addEventListener('click', () => {
+      window.__orderClicks += 1;
+    });
+    document.getElementById('order-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      window.__orderSubmits += 1;
+    });
+  </script>
 </body>
 </html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Checkout</title>
+</head>
+<body>
+  <h1>Checkout</h1>
+
+  <label for="shipping-method">Shipping method</label>
+  <select id="shipping-method" name="shipping_method">
+    <option value="hermes" selected>Standard - Hermes - 4,00 €</option>
+  </select>
+
+  <form id="order-form" method="post" action="#">
+    <button type="submit" id="place-order">Jetzt bestellen und bezahlen</button>
+  </form>
+
+  <script>
+    window.__orderClicks = 0;
+    window.__orderSubmits = 0;
+    document.getElementById('place-order').addEventListener('click', () => {
+      window.__orderClicks += 1;
+    });
+    document.getElementById('order-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      window.__orderSubmits += 1;
+    });
+  </script>
+</body>
+</html>
