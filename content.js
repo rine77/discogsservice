@@ -23,7 +23,6 @@
   const FINAL_ORDER_BUTTON = /(jetzt\s+bestellen|bestellen\s+und\s+bezahlen|bestellung\s+(aufgeben|absenden|abschließen)|place\s+(your\s+)?order|submit\s+(your\s+)?order|complete\s+(your\s+)?order)/i;
   const CHECKOUT_BUTTON = /(zur\s+kasse|weiter\s+zur\s+kasse|proceed\s+to\s+checkout)/i;
   const ORDER_BUTTON = new RegExp(`(?:${FINAL_ORDER_BUTTON.source})|(?:${CHECKOUT_BUTTON.source})`, 'i');
-  const DHL = /\bdhl\b/i;
 
   const MODAL_ID = 'discogs-shipping-check-overlay';
   const BLOCKED_CLASS = 'discogs-shipping-check-blocked';
@@ -31,8 +30,7 @@
   let modal = null;
   let previousOverflow = '';
 
-  let currentMethods = [];
-  let currentSignature = '';
+  let currentSignature = null;
   let confirmedSignature = null;
   let dismissedBlockedSignature = null;
 
@@ -106,7 +104,7 @@
     if (hasShippingLabel(attrText(sel))) return true;
     if (hasShippingLabel(labelText(sel))) return true;
 
-    const optionText = norm(Array.from(sel.options).map((o) => o.textContent).join(' '));
+    const optionText = norm(Array.from(sel.options).map((o) => o.label).join(' '));
     if (optionText) {
       if (SHIPPING_METHOD.test(optionText)) return true;
       if (CARRIER.test(optionText)) return true;
@@ -120,7 +118,7 @@
 
     const selected = sel.options[sel.selectedIndex];
     if (selected) {
-      const selectedText = norm(selected.textContent);
+      const selectedText = norm(selected.label);
       if (SHIPPING_WORD.test(selectedText) && !ADDRESS_HINT.test(selectedText)) return true;
     }
     return false;
@@ -145,62 +143,100 @@
     return false;
   }
 
+  // Nur bekannte Bezeichnungen zulassen. Ein Verkäufer kann im Freitext
+  // auch "kein DHL" oder einen alternativen Zusteller nennen.
+  const PRICE = /\s*[-–—:]?\s*(?:(?:€|EUR)\s*\d+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?\s*(?:€|EUR))$/i;
+  const DHL_SERVICE = /^(?:(?:standard|economy|express) )?dhl(?: (?:paket|päckchen|parcel|express|standard|versichert|insured|tracked|mit sendungsverfolgung|\d+(?:[.,]\d+)? ?kg))*$/i;
+
+  function isDhl(text) {
+    const service = norm(text).replace(PRICE, '').replace(/[()–—:-]/g, ' ');
+    return DHL_SERVICE.test(norm(service));
+  }
+
+  const SELLER = '.seller, [data-seller-id], [data-seller-username]';
+  const CONTROL = 'select, input[type="radio"], [role="combobox"], [role="listbox"]';
+
+  function ariaSelection(el) {
+    const list = document.getElementById(el.getAttribute('aria-controls') || '') || el;
+    const options = Array.from(list.querySelectorAll('[role="option"]'));
+    if (options.length) {
+      const selected = options.filter((option) => option.getAttribute('aria-selected') === 'true');
+      return selected.length === 1 ? selected[0].textContent : '';
+    }
+    // Bei Listen ist der gesamte Text niemals ein Beleg für die Auswahl.
+    if (el.getAttribute('role') !== 'combobox' || el.getAttribute('aria-expanded') === 'true') return '';
+    return el.value || el.getAttribute('aria-valuetext') || el.innerText;
+  }
+
+  function sellerKey(seller) {
+    return seller.getAttribute('data-seller-id') || seller.getAttribute('data-seller-username') ||
+      seller.id || norm(seller.querySelector('h2, h3')?.textContent);
+  }
+
   function collectShippingMethods() {
-    const result = [];
-    const seen = new Set();
+    const methods = [];
+    const signature = [];
+    const pending = new Set(Array.from(document.querySelectorAll(SELLER)).filter(isVisible));
 
-    const push = (text) => {
-      const t = norm(text);
-      if (isPlaceholder(t)) return;
-      if (seen.has(t)) return;
-      seen.add(t);
-      result.push(t);
-    };
-
-    document.querySelectorAll('select').forEach((sel) => {
-      if (!isShippingSelect(sel)) return;
-      const option = sel.options[sel.selectedIndex];
-      if (option) push(option.textContent || '');
-    });
-
-    const groups = new Map();
-    document.querySelectorAll('input[type="radio"]').forEach((input) => {
-      if (!input.name) return;
-      if (!groups.has(input.name)) groups.set(input.name, []);
-      groups.get(input.name).push(input);
-    });
-    for (const inputs of groups.values()) {
-      if (!isShippingRadioGroup(inputs)) continue;
-      const checked = inputs.find((input) => input.checked);
-      if (!checked) continue;
-      push(labelText(checked) || checked.value || '');
+    function record(el, text, value = '') {
+      const seller = el.closest(SELLER);
+      pending.delete(seller);
+      const method = isPlaceholder(text) ? '' : norm(text);
+      methods.push(method);
+      signature.push([
+        seller && sellerKey(seller), el.form?.id, el.name, el.id, value, method,
+      ]);
     }
 
-    // Custom-Dropdowns / ARIA-Comboboxen
-    document.querySelectorAll('[role="combobox"], [role="listbox"]').forEach((el) => {
-      if (!hasShippingLabel(attrText(el) + ' ' + labelText(el))) return;
-      const text = norm(el.innerText || el.textContent || '');
-      if (text && text.length <= 300) push(text);
-    });
+    for (const sel of document.querySelectorAll('select')) {
+      if (!isVisible(sel) || !isShippingSelect(sel)) continue;
+      const option = sel.options[sel.selectedIndex];
+      record(sel, sel.multiple ? '' : option?.label, option?.value);
+    }
 
-    // Fallback, falls die Versandmethode als reiner Text neben einer
-    // Überschrift/Beschriftung "Shipping method" steht.
-    if (!result.length) {
-      const nodes = document.querySelectorAll(
-        'label, legend, dt, th, h1, h2, h3, h4, h5, h6, strong, b, span, div'
-      );
-      for (const el of nodes) {
-        if (el.children.length > 0) continue;
-        const own = norm(el.textContent);
-        if (!SHIPPING_METHOD.test(own)) continue;
-        const next = el.nextElementSibling;
-        if (!next) continue;
-        const text = norm(next.innerText || next.textContent || '');
-        if (text && text.length <= 300) push(text);
+    // Gleiche Feldnamen in verschiedenen Formularen sind unabhängige Gruppen.
+    const groups = new Map();
+    for (const input of document.querySelectorAll('input[type="radio"]')) {
+      if (!isVisible(input) && !Array.from(input.labels || []).some(isVisible)) continue;
+      const owner = input.form || input.closest(SELLER) || document;
+      if (!groups.has(owner)) groups.set(owner, new Map());
+      const byName = groups.get(owner);
+      const key = input.name || input;
+      if (!byName.has(key)) byName.set(key, []);
+      byName.get(key).push(input);
+    }
+    for (const byName of groups.values()) {
+      for (const inputs of byName.values()) {
+        if (!isShippingRadioGroup(inputs)) continue;
+        const checked = inputs.find((input) => input.checked);
+        record(checked || inputs[0], checked ? labelText(checked) : '', checked?.value);
       }
     }
 
-    return result;
+    for (const el of document.querySelectorAll('[role="combobox"], [role="listbox"]')) {
+      if (el.tagName === 'SELECT' || !isVisible(el)) continue;
+      if (!hasShippingLabel(attrText(el) + ' ' + labelText(el))) continue;
+      record(el, ariaSelection(el));
+    }
+
+    // Auch feste Versandarten neben Auswahlfeldern anderer Verkäufer prüfen.
+    for (const el of document.querySelectorAll(
+      'label, legend, dt, th, h1, h2, h3, h4, h5, h6, strong, b, span, div'
+    )) {
+      if (el.children.length || !SHIPPING_METHOD.test(norm(el.textContent))) continue;
+      if (!isVisible(el) || el.closest(CONTROL) || el.closest('label')?.control) continue;
+      if (el.closest('legend')?.parentElement?.querySelector(CONTROL)) continue;
+      const next = el.nextElementSibling;
+      if (next && (next.matches(CONTROL) || next.querySelector(CONTROL))) continue;
+      record(el, next && isVisible(next) ? next.innerText : '');
+    }
+
+    for (const seller of Array.from(pending)) record(seller, '');
+    let state = 'unknown';
+    if (methods.length && !methods.includes('')) {
+      state = methods.every(isDhl) ? 'dhl' : 'blocked';
+    }
+    return { methods, state, signature: JSON.stringify(signature) };
   }
 
   // ---------------------------------------------------------------------------
@@ -255,9 +291,9 @@
         blockedButtons.set(el, { disabled: Boolean(el.disabled) });
       }
       if ((el.tagName === 'BUTTON' || el.tagName === 'INPUT') && 'disabled' in el) {
-        el.disabled = true;
+        if (!el.disabled) el.disabled = true;
       }
-      el.setAttribute('aria-disabled', 'true');
+      if (el.getAttribute('aria-disabled') !== 'true') el.setAttribute('aria-disabled', 'true');
       el.classList.add(BLOCKED_CLASS);
       if (el.tagName === 'A') el.setAttribute('tabindex', '-1');
     }
@@ -281,19 +317,6 @@
     if (/(checkout|kasse|cart|warenkorb)/i.test(location.pathname)) return true;
     if (/(checkout|kasse|warenkorb)/i.test(document.title)) return true;
     return findOrderButtons().some((el) => FINAL_ORDER_BUTTON.test(orderButtonText(el)));
-  }
-
-  function orderState(methods) {
-    if (!methods.length) return 'unknown';
-    return methods.every((text) => DHL.test(text)) ? 'dhl' : 'blocked';
-  }
-
-  function orderAllowed() {
-    return (
-      currentMethods.length > 0 &&
-      currentMethods.every((text) => DHL.test(text)) &&
-      confirmedSignature === currentSignature
-    );
   }
 
   // ---------------------------------------------------------------------------
@@ -466,7 +489,7 @@
     } else {
       title.textContent = 'Bestellung gesperrt';
       lead.textContent =
-        'Diese Versandmethode ist nicht DHL. Eine Bestellung ist gesperrt, solange die Erweiterung aktiv ist. Wähle eine DHL-Versandmethode, um bestellen zu können.';
+        'DHL ist nicht eindeutig als einziger Versanddienst erkennbar. Eine Bestellung ist gesperrt, solange die Erweiterung aktiv ist. Wähle eine DHL-Versandmethode, um bestellen zu können.';
       modal.okButton.hidden = true;
       modal.closeButton.hidden = false;
     }
@@ -494,7 +517,11 @@
 
   function acknowledge() {
     if (!isModalOpen() || openMode !== 'dhl') return;
-    const signature = openSignature;
+    const { state, signature } = collectShippingMethods();
+    if (state !== 'dhl' || signature !== openSignature) {
+      scan();
+      return;
+    }
     hideModal();
     confirmedSignature = signature;
     unblockOrderButtons();
@@ -510,27 +537,22 @@
   // Scan und Durchsetzung
   // ---------------------------------------------------------------------------
 
+  // Nur eine unverändert bestätigte DHL-Auswahl liefert true. Auch bei Klick
+  // und Submit synchron neu lesen, unabhängig vom verzögerten Hintergrundscan.
   function scan() {
     if (!isCheckoutContext()) return;
 
-    const methods = collectShippingMethods();
-    const signature = methods.join('\n');
-
+    const { methods, signature, state } = collectShippingMethods();
     if (signature !== currentSignature) {
       currentSignature = signature;
-      currentMethods = methods;
       confirmedSignature = null;
       dismissedBlockedSignature = null;
-    } else {
-      currentMethods = methods;
     }
 
-    const state = orderState(currentMethods);
-
-    if (state === 'dhl' && confirmedSignature === currentSignature && currentSignature) {
+    if (state === 'dhl' && confirmedSignature === signature) {
       hideModal();
       unblockOrderButtons();
-      return;
+      return true;
     }
 
     blockOrderButtons();
@@ -555,21 +577,19 @@
   function onDocumentClick(event) {
     if (event.target === (modal && modal.host)) return;
     if (!isCheckoutContext()) return;
-    if (orderAllowed()) return;
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
     const button = target.closest(
       'button, a, input[type="submit"], input[type="button"], input[type="image"], [role="button"]'
     );
     if (!button || !isOrderButton(button)) return;
+    if (scan()) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    scan();
   }
 
   function onDocumentSubmit(event) {
     if (!isCheckoutContext()) return;
-    if (orderAllowed()) return;
     const form = event.target;
     if (!form || form.nodeType !== 1) return;
     const submitter = event.submitter;
@@ -577,9 +597,9 @@
       (submitter && isOrderButton(submitter)) ||
       findOrderButtons(form).length > 0;
     if (!isOrderForm) return;
+    if (scan()) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    scan();
   }
 
   let scheduled = null;
@@ -615,7 +635,10 @@
     subtree: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ['aria-label', 'checked', 'selected', 'value', 'disabled', 'aria-disabled'],
+    attributeFilter: [
+      'aria-selected', 'aria-valuetext', 'aria-expanded', 'aria-label', 'checked',
+      'selected', 'value', 'disabled', 'aria-disabled', 'hidden', 'label',
+    ],
   });
   document.addEventListener('change', scheduleScan, true);
   document.addEventListener('input', scheduleScan, true);
