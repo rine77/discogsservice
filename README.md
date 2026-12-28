@@ -1,69 +1,73 @@
 # Discogs Shipping Check
 
-Chrome-Erweiterung (Manifest V3) für Discogs: Im Checkout erlaubt sie eine
-Bestellung nur, wenn die erkannte Versandmethode **DHL** ist – und auch dann
-erst nach einem ausdrücklichen Klick auf **OK!**. Bei jeder anderen oder
-unbekannten Versandmethode bleibt die Bestellung gesperrt.
+A small Chrome extension (Manifest V3) that checks how a Discogs seller ships your order before you can place it. Ordering is only allowed when every detected shipping method is **DHL** and you explicitly confirm it with **OK!**.
 
-## Installation
+German version: [README.de.md](README.de.md)
 
-1. In Chrome `chrome://extensions` öffnen.
-2. Oben rechts **Entwicklermodus** einschalten.
-3. **Entpackte Erweiterung laden** anklicken und diesen Ordner auswählen.
+## Features
 
-Danach den Discogs-Checkout wie gewohnt öffnen. Die Erweiterung läuft nur auf
-`https://www.discogs.com/*` und sendet keine Daten irgendwohin.
+- Detects the selected shipping method(s) in the cart and checkout, including multiple sellers.
+- Shows the complete shipping method text (e.g. `Standard - DHL - €8,00`) in a blocking dialog.
+- Blocks order and checkout buttons until **OK!** is clicked.
+- Allows ordering only with DHL. Any other carrier (Hermes, GLS, DPD, …) keeps the order blocked.
+- Fail closed: if no shipping method can be detected, the order stays blocked.
+- Changing the shipping method invalidates a previous confirmation.
+- Runs only on `https://www.discogs.com/*`; no data leaves the browser.
 
-## Verhalten
+## Install
 
-- Erkennt die Versandmethode im Checkout (auch mehrere Verkäufer/Gruppen).
-- Sind alle erkannten Versandmethoden DHL, erscheint der Dialog
-  **„Versandmethode prüfen“** mit dem kompletten Text der Versandoption(en)
-  und dem Button **OK!**.
-- Vor dem Klick auf **OK!** ist die Bestellung komplett gesperrt: Die
-  Bestellbuttons (`Jetzt bestellen und bezahlen`, `Zur Kasse`, `Place order`,
-  `Proceed to Checkout`) werden deaktiviert und sind nicht klickbar; Klicks
-  und Formular-Submits werden zusätzlich abgefangen.
-- Ist eine Versandmethode nicht DHL, erscheint der Dialog
-  **„Bestellung gesperrt“** ohne OK-Button. Über **Schließen** lässt sich der
-  Dialog ausblenden, um eine andere Versandmethode zu wählen; die
-  Bestellbuttons bleiben deaktiviert und die Bestellung gesperrt.
-- Wird die Versandmethode nach einem OK! geändert, wird die Bestätigung
-  ungültig und der Dialog erscheint erneut.
-- Ist keine Versandmethode erkennbar, bleibt die Bestellung gesperrt
-  (fail closed) und es erscheint noch kein Dialog.
-- `Esc`, Klick außerhalb des Dialogs oder Tab-Fokuswechsel schließen den
-  Dialog nicht.
-- Auf Seiten außerhalb des Checkouts passiert nichts.
+1. Open `chrome://extensions` in Chrome or Chromium.
+2. Enable **Developer mode**.
+3. Click **Load unpacked** and select this repository folder.
+4. Open the Discogs cart/checkout page.
 
-## Detektion
+After updating the files, click the reload icon for the extension on `chrome://extensions`.
 
-Die Erweiterung erkennt die Versandmethode anhand mehrerer Merkmale:
+## Behaviour
 
-- `<select>`/Radio-Gruppen mit Labels, IDs, Namen oder Optionstexten wie
-  „Shipping method“, „Versand“, „DHL“, „Hermes“, „DPD“, „GLS“ usw.
-- ARIA-Comboboxen/Listboxen mit Versand-Bezug.
-- Fallback für reinen Text neben einer Beschriftung „Shipping method“.
+- **DHL + confirmation:** A modal titled “Versandmethode prüfen” (Check shipping method) lists the selected shipping method(s) and shows only an **OK!** button. Order and checkout buttons stay disabled until it is clicked.
+- **Non-DHL:** A modal titled “Bestellung gesperrt” (Order blocked) appears without an OK button. **Schließen** (Close) hides the dialog so you can choose a different shipping method, but the order buttons remain disabled and the order stays blocked.
+- **Unknown:** If no shipping method is detected, the order stays blocked without a dialog.
+- **Method change:** Changing the shipping method after an OK! invalidates the confirmation, and the appropriate dialog appears again.
+- `Esc`, clicking outside the dialog, and Tab focus changes do not close the dialog.
 
-Der Bestellbutton wird über seinen Text erkannt (`Jetzt bestellen und
-bezahlen`, `Zur Kasse`, `Place order`, `Submit order`, `Proceed to Checkout`
-usw.). Discogs kann sein Seitenlayout ändern. Falls der Dialog auf der echten
-Seite nicht erscheint oder ein Bestellbutton nicht erkannt wird, bitte die
-Seite einmal mit Rechtsklick → **Untersuchen** öffnen und den HTML-Ausschnitt
-der Versandmethode bzw. des Bestellbuttons bereitstellen.
+Order-related buttons are recognized by their text, including `Jetzt bestellen und bezahlen`, `Zur Kasse`, `Place order`, `Submit order`, and `Proceed to Checkout`. They are disabled and clicks/form submits are additionally intercepted. A mini-cart “Zur Kasse” link on a product page outside the checkout is not touched.
+
+## How it works
+
+- `content.js` contains the extension logic. `manifest.json` injects it on `https://www.discogs.com/*`.
+- Shipping methods are detected from `<select>` and radio groups with shipping-related labels, IDs, names, or option text, from ARIA comboboxes/listboxes with shipping context, and from labelled text as a fallback.
+- The checkout context is determined by URL/title (cart, checkout, Warenkorb, Kasse) or a final order button.
+- While blocked, buttons are marked `disabled`/`aria-disabled` and visually dimmed; a document-level capture listener prevents clicks and form submits. The original native button state is restored once an allowed order is unlocked.
+
+## Detection assumptions and troubleshooting
+
+Discogs can change its markup. If the dialog does not appear or an order/checkout button is not blocked:
+
+- Make sure the extension is enabled and reloaded on `chrome://extensions`.
+- Open the cart/checkout, right-click the shipping method or the order button, choose **Inspect**, and share the HTML snippet. The detection uses generic heuristics and can be adjusted quickly.
+
+## Privacy
+
+The extension reads the current page DOM only. It sends no data anywhere, uses no remote code and requests no host permissions beyond the declared content-script match.
 
 ## Tests
 
-Die Tests laufen mit Python und Playwright (`chromium`):
+The tests use Python and Playwright with Chromium:
 
 ```bash
-python test/run_tests.py      # Logik-Tests mit Fixture-Seiten
-python test/test_extension.py # lädt die entpackte Erweiterung in Chromium
+pip install playwright
+playwright install chromium
+python test/run_tests.py
+python test/test_extension.py
 ```
 
-`run_tests.py` prüft DHL-Bestätigung, Sperre vor OK!, Sperre bei Nicht-DHL
-(Hermes/GLS), gemischte Verkäufer, Radio-Gruppen, unbekannte Versandmethode,
-deaktivierte Bestellbuttons (auch `Zur Kasse` als Button und Link),
-Klick-/Submit-Abfangen und dass außerhalb des Checkouts kein Dialog erscheint.
-`test_extension.py` prüft, dass das Manifest die Erweiterung auf einer
-simulierten Discogs-URL tatsächlich lädt und der Bestellbutton gesperrt ist.
+- `test/run_tests.py` runs the content script against local fixture pages: DHL confirmation, blocking before OK!, Hermes/GLS blocking, mixed sellers, radio groups, unknown methods, disabled order/checkout buttons including `Zur Kasse` as button and link, click/submit interception, and no dialog outside the checkout.
+- `test/test_extension.py` loads the unpacked extension in Chromium and verifies that the manifest matches a simulated Discogs checkout URL, the dialog appears, and the order button is blocked.
+
+## Files
+
+- `manifest.json` — Manifest V3, content script on discogs.com
+- `content.js` — detection, blocking dialog, order-button gate
+- `icons/` — extension icons
+- `test/` — fixtures and Playwright tests
